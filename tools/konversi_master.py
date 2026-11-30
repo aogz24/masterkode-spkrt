@@ -5,10 +5,15 @@ Hasil:
   data/versi.json   -> info versi dan waktu pembaruan (WIB)
 
 versi.json hanya diubah kalau isi master.json berubah.
+
+Pengaman: database yang terlalu besar, terlalu sedikit isinya, atau jumlah komoditas
+dan kualitasnya berubah jauh dari data sekarang ditolak. Perubahan besar yang memang
+benar bisa diterima dengan menjalankan workflow dengan opsi "paksa" (PAKSA=1).
 """
 import gzip
 import hashlib
 import json
+import os
 import sqlite3
 import sys
 import tempfile
@@ -16,6 +21,8 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 MIN_KUALITAS = 30000  # pengaman: tolak database yang terpotong atau kosong
+MAKS_DB = 60 * 1024 * 1024  # pengaman: ukuran database setelah dibuka (aslinya sekitar 10 MB)
+BATAS_UBAH = {"komoditas": 0.10, "kualitas": 0.20}  # perubahan jumlah maksimum tanpa persetujuan
 
 TABEL = {
     "kelompok": "SELECT kd_kelompok, nama FROM kelompok ORDER BY kd_kelompok",
@@ -31,7 +38,11 @@ def main(sumber: str, folder_keluar: str) -> None:
     keluar.mkdir(parents=True, exist_ok=True)
 
     with tempfile.NamedTemporaryFile(suffix=".db") as tmp:
-        tmp.write(gzip.decompress(Path(sumber).read_bytes()))
+        with gzip.open(sumber, "rb") as g:
+            isi_db = g.read(MAKS_DB + 1)
+        if len(isi_db) > MAKS_DB:
+            sys.exit(f"GAGAL: database lebih dari {MAKS_DB // 1048576} MB setelah dibuka. Data tidak diubah.")
+        tmp.write(isi_db)
         tmp.flush()
         con = sqlite3.connect(f"file:{tmp.name}?mode=ro", uri=True)
         data = {nama: [list(r) for r in con.execute(q)] for nama, q in TABEL.items()}
@@ -44,6 +55,13 @@ def main(sumber: str, folder_keluar: str) -> None:
 
     isi = json.dumps(data, ensure_ascii=False, separators=(",", ":"))
     file_master = keluar / "master.json"
+    if file_master.exists() and os.environ.get("PAKSA") != "1":
+        lama = json.loads(file_master.read_text(encoding="utf-8"))
+        for k, batas in BATAS_UBAH.items():
+            a, b = len(lama[k]), len(data[k])
+            if a and abs(b - a) / a > batas:
+                sys.exit(f"DITAHAN: {k} berubah dari {a} menjadi {b} (lebih dari {batas:.0%}). "
+                         "Periksa database di kotak masuk. Bila benar, jalankan ulang workflow dengan opsi paksa.")
     if file_master.exists() and file_master.read_text(encoding="utf-8") == isi:
         print("Data sama dengan versi sebelumnya. Tidak ada perubahan.")
         return

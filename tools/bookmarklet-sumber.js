@@ -1,7 +1,7 @@
 (async () => {
-  const REPO = 'khusenali/masterkode-spkrt';
+  const REPO = 'khusenali/spkrt-inbox';
   const BRANCH = 'main';
-  const PATH = 'sumber/spkrt.db.gz';
+  const PATH = 'spkrt.db.gz';
   const KEY = 'kodeSpkrtGhToken';
   try {
     if (!location.href.includes('/master/config.js')) {
@@ -9,7 +9,7 @@
       return;
     }
     try { localStorage.removeItem(KEY); } catch (e) {}
-    const tok = (prompt('Tempel GitHub fine-grained token (tidak disimpan, hanya dipakai untuk unggah ini):') || '').trim();
+    const tok = (prompt('Tempel token GitHub untuk repo spkrt-inbox (tidak disimpan, hanya dipakai untuk unggah ini):') || '').trim();
     if (!tok) return;
     const handles = [];
     const walk = async (d) => {
@@ -34,13 +34,14 @@
     const api = 'https://api.github.com/repos/' + REPO + '/contents/' + PATH;
     const hdr = { Authorization: 'Bearer ' + tok, Accept: 'application/vnd.github+json' };
     const cek = await fetch(api + '?ref=' + BRANCH, { headers: hdr });
-    if (cek.status === 401) { alert('Token ditolak atau kedaluwarsa. Buat token baru lalu klik lagi.'); return; }
+    if (cek.status === 401) { alert('Token ditolak atau kedaluwarsa. Buat token baru untuk repo spkrt-inbox lalu klik lagi.'); return; }
+    if (cek.status === 403) { alert('Token tidak berhak ke repo spkrt-inbox. Pastikan izin Contents = Read and write.'); return; }
     const lama = cek.ok ? (await cek.json()).sha : undefined;
-    if (lama === sha) { alert('Data pusat sama dengan yang sudah ada di app. Tidak ada yang diunggah.'); return; }
+    if (lama === sha) { alert('Data pusat sama dengan yang sudah ada di kotak masuk. Tidak ada yang diunggah.'); return; }
     const b64 = await new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result.split(',')[1]); r.onerror = no; r.readAsDataURL(new Blob([gz])); });
     const put = await fetch(api, { method: 'PUT', headers: hdr, body: JSON.stringify({ message: 'Unggah database master pusat', content: b64, branch: BRANCH, sha: lama }) });
     if (!put.ok) { alert('Gagal unggah: ' + put.status + ' ' + (await put.text()).slice(0, 200)); return; }
-    alert('Berhasil diunggah (' + (gz.length / 1048576).toFixed(1) + ' MB). App akan diperbarui otomatis dalam 1-3 menit.');
+    alert('Berhasil diunggah (' + (gz.length / 1048576).toFixed(1) + ' MB). Data masuk ke app saat jadwal berikutnya (sekitar 05.00 WIB), atau segera bila Anda menjalankan Run workflow di repo masterkode-spkrt.');
   } catch (e) {
     alert(e && e.name === 'NoModificationAllowedError'
       ? 'File database sedang dipakai. Tutup semua tab app Master, lalu klik lagi.'
