@@ -1,10 +1,17 @@
 name: Perbarui master SPKRT
 
+# Mengambil database master pusat dari repo kotak masuk (khusenali/spkrt-inbox),
+# mengubahnya menjadi data/master.json dan data/versi.json, lalu commit bila ada perubahan.
+# Berjalan tiap hari sekitar 05.00 WIB, atau kapan saja lewat tombol "Run workflow".
 on:
-  push:
-    paths:
-      - "sumber/spkrt.db.gz"
+  schedule:
+    - cron: "7 22 * * *" # 22.07 UTC = 05.07 WIB
   workflow_dispatch:
+    inputs:
+      paksa:
+        description: "Terima perubahan besar (jumlah komoditas atau kualitas berubah jauh)"
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -12,6 +19,9 @@ permissions:
 concurrency:
   group: update-master
   cancel-in-progress: false
+
+env:
+  INBOX_URL: https://raw.githubusercontent.com/khusenali/spkrt-inbox/main/spkrt.db.gz
 
 jobs:
   konversi:
@@ -23,8 +33,16 @@ jobs:
         with:
           python-version: "3.12"
 
+      - name: Ambil database dari kotak masuk
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 3 --max-filesize 20000000 "$INBOX_URL" -o "$RUNNER_TEMP/spkrt.db.gz"
+          gzip -t "$RUNNER_TEMP/spkrt.db.gz"
+
       - name: Ubah database ke data app
-        run: python tools/konversi_master.py sumber/spkrt.db.gz data
+        env:
+          PAKSA: ${{ inputs.paksa && '1' || '0' }}
+        run: python tools/konversi_master.py "$RUNNER_TEMP/spkrt.db.gz" data
 
       - name: Commit kalau ada perubahan
         run: |
